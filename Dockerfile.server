@@ -1,0 +1,65 @@
+# 多阶段构建，优化镜像大小
+FROM node:20-alpine AS builder
+
+# 安装构建依赖
+RUN apk add --no-cache \
+    python3 \
+    make \
+    g++ \
+    cairo-dev \
+    jpeg-dev \
+    pango-dev \
+    musl-dev \
+    giflib-dev \
+    pixman-dev \
+    pangomm-dev \
+    libjpeg-turbo-dev \
+    freetype-dev \
+    pkgconfig
+
+WORKDIR /app
+
+# 复制package文件
+COPY package*.json ./
+
+# 安装依赖
+RUN npm ci --omit=dev
+
+# 生产阶段
+FROM node:20-alpine AS production
+
+# 安装运行时依赖
+RUN apk add --no-cache \
+    cairo \
+    jpeg \
+    pango \
+    giflib \
+    pixman \
+    pangomm \
+    libjpeg-turbo \
+    freetype
+
+WORKDIR /app
+
+# 从构建阶段复制node_modules
+COPY --from=builder /app/node_modules ./node_modules
+
+# 复制应用代码
+COPY . .
+
+# 创建uploads目录
+RUN mkdir -p uploads
+
+# 设置权限
+RUN chown -R node:node /app
+USER node
+
+# 暴露端口
+EXPOSE 4000
+
+# 健康检查
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD node -e "require('http').get('http://localhost:4000/health', (res) => process.exit(res.statusCode === 200 ? 0 : 1))"
+
+# 启动服务
+CMD ["node", "server.js"]
